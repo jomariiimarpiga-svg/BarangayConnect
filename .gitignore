@@ -1,0 +1,29 @@
+# Build output
+target/
+dist/
+
+# Local settings with real credentials - never commit these
+barangayconnect.properties
+.env
+
+# IDE files
+nbproject/private/
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# OS / logs
+*.log
+Thumbs.db
+.DS_Store
+
+# Additional local secrets and database files
+*.env
+*.properties.local
+*.sql.bak
+*.dump
+*.db
+*.sqlite

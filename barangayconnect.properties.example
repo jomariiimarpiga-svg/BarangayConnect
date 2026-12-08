@@ -1,0 +1,14 @@
+# BarangayConnect local database settings.
+#
+# 1. Copy this file to "barangayconnect.properties" in the project folder
+#    (the folder that contains pom.xml). Git ignores that file.
+# 2. Replace the password below with the one you chose in database/README.md.
+#
+# The application (including NetBeans "Run Project") and the integration tests
+# read this file automatically.
+
+db.host=localhost
+db.port=3306
+db.name=barangayconnect
+db.user=barangay_app
+db.password=YOUR_NEW_STRONG_PASSWORD
