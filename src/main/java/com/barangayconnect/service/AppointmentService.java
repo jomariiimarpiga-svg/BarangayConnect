@@ -216,6 +216,13 @@ public class AppointmentService {
                 .toList();
     }
 
+    /** Admin dashboard preview; limits upcoming appointments before materializing the list. */
+    public List<Appointment> listUpcoming(User actor, int limit) {
+        AccessGuard.requireAdmin(actor);
+        int boundedLimit = Math.max(1, Math.min(limit, 20));
+        return appointmentDAO.findUpcoming(boundedLimit);
+    }
+
     /**
      * Admin: approves, rejects, cancels, or marks Completed / No Show. A reason is required to
      * reject or cancel. Completed and No Show can only be recorded once the appointment time has come.

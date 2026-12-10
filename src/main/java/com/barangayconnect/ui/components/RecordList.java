@@ -37,12 +37,18 @@ public class RecordList<T> extends JPanel {
     private final JPanel rows = UiFactory.verticalBox();
     private final CardLayout cards = new CardLayout();
     private final PagedTablePanel.EmptyState empty;
+    private final PagedTablePanel.LoadingState loading = new PagedTablePanel.LoadingState();
+    private final String emptyTitle;
+    private final Icons.Type emptyIcon;
     private Consumer<T> onOpen;
     private boolean timeline;
     private Function<T, Color> timelineColor;
+    private Color secondaryTextColor = Theme.GRAY_500;
 
     public RecordList(Function<T, Row> mapper, String emptyTitle, Icons.Type emptyIcon) {
         this.mapper = mapper;
+        this.emptyTitle = emptyTitle;
+        this.emptyIcon = emptyIcon;
         setLayout(cards);
         setOpaque(false);
         empty = new PagedTablePanel.EmptyState(emptyIcon, emptyTitle, null);
@@ -51,6 +57,7 @@ public class RecordList<T> extends JPanel {
         holder.add(rows, BorderLayout.NORTH);
         add(holder, "rows");
         add(empty, "empty");
+        add(loading, "loading");
         cards.show(this, "empty");
     }
 
@@ -66,6 +73,17 @@ public class RecordList<T> extends JPanel {
         return this;
     }
 
+    /**
+     * Sets the color used for row subtitles and trailing timestamps.
+     *
+     * @param color theme-aware secondary text color; null restores the standard secondary token
+     * @return this list for fluent configuration
+     */
+    public RecordList<T> secondaryTextColor(Color color) {
+        this.secondaryTextColor = color == null ? Theme.GRAY_500 : color;
+        return this;
+    }
+
     public RecordList<T> onOpen(Consumer<T> action) {
         this.onOpen = action;
         return this;
@@ -77,7 +95,27 @@ public class RecordList<T> extends JPanel {
             T item = items.get(i);
             rows.add(new RowPanel(item, mapper.apply(item), i == 0, i == items.size() - 1));
         }
+        empty.setIcon(emptyIcon);
+        empty.setTitle(emptyTitle);
+        empty.setHint(null);
         cards.show(this, items.isEmpty() ? "empty" : "rows");
+        revalidate();
+        repaint();
+    }
+
+    /** Shows a loading indicator before the first successful dashboard retrieval. */
+    public void showLoading() {
+        cards.show(this, "loading");
+        revalidate();
+        repaint();
+    }
+
+    /** Avoids presenting an empty-result state when the first retrieval failed. */
+    public void showUnavailable() {
+        empty.setIcon(Icons.Type.ALERT_CIRCLE);
+        empty.setTitle("Data unavailable");
+        empty.setHint("Retry the dashboard refresh to load records.");
+        cards.show(this, "empty");
         revalidate();
         repaint();
     }
@@ -106,7 +144,7 @@ public class RecordList<T> extends JPanel {
             title.setToolTipText(row.title());
             text.add(title);
             if (row.subtitle() != null && !row.subtitle().isBlank()) {
-                JLabel subtitle = UiFactory.label(row.subtitle(), Theme.FONT_SMALL, Theme.GRAY_500);
+                JLabel subtitle = UiFactory.label(row.subtitle(), Theme.FONT_SMALL, secondaryTextColor);
                 subtitle.setToolTipText(row.subtitle());
                 text.add(subtitle);
             }
@@ -118,7 +156,7 @@ public class RecordList<T> extends JPanel {
             if (row.badge() != null) {
                 right = UiFactory.badge(row.badge());
             } else if (row.trailing() != null) {
-                right = UiFactory.label(row.trailing(), Theme.FONT_SMALL, Theme.GRAY_500);
+                right = UiFactory.label(row.trailing(), Theme.FONT_SMALL, secondaryTextColor);
             }
             if (right != null) {
                 JPanel holder = new JPanel(new java.awt.GridBagLayout());

@@ -62,6 +62,12 @@ public class EmergencyReportDAO extends BaseDAO {
                 .stream().findFirst();
     }
 
+    /** Loads a bounded newest-first preview without materializing the full report history. */
+    public List<EmergencyReport> findRecent(int limit) {
+        return query(SELECT + "ORDER BY e.submitted_at DESC, e.id DESC LIMIT ?",
+                EmergencyReportDAO::map, "Could not load recent emergency reports", Math.max(1, limit));
+    }
+
     public int insert(Connection conn, int residentId, String category, String description, String location,
                       LocalDateTime incidentAt, String contact) throws SQLException {
         int id = insertReturningId(conn, "INSERT INTO emergency_reports (resident_id, category, description, "

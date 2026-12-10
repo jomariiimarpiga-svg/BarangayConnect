@@ -12,8 +12,10 @@ import com.barangayconnect.ui.components.UiFactory;
 import com.barangayconnect.ui.dialogs.FormDialog;
 import com.barangayconnect.ui.dialogs.RecordViewer;
 
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
@@ -27,7 +29,8 @@ import java.util.List;
  * Appointment Management: "Appointments" (approve, reject, reschedule, cancel, mark Completed or
  * No Show; upcoming and daily view) and "Schedules" (open dates and time slots with a capacity).
  */
-public class AppointmentManagementPanel extends JPanel implements DashboardShell.Refreshable {
+public class AppointmentManagementPanel extends JPanel
+        implements DashboardShell.Refreshable, DashboardShell.DashboardFilterable {
 
     private static final String UPCOMING = "Upcoming (Pending and Approved)";
     private static final String TODAY = "Today";
@@ -36,20 +39,33 @@ public class AppointmentManagementPanel extends JPanel implements DashboardShell
     private final ListPage<Appointment> appointments;
     private final ListPage<AppointmentSlot> slots;
     private final JTabbedPane tabs = new JTabbedPane();
+    private final JComboBox<String> appointmentView = UiFactory.comboBox(UPCOMING, TODAY, ALL_DATES);
+    private final JComboBox<Object> appointmentStatus;
+    private final JPanel dashboardFilterBanner = new JPanel(new BorderLayout());
+    private final JLabel dashboardFilterText = UiFactory.secondaryText(" ");
+    private final JButton clearDashboardFilter = UiFactory.linkButton("Clear dashboard filter");
+    private boolean applyingDashboardFilter;
 
     public AppointmentManagementPanel(AppContext context, User admin) {
+        this(context, admin, null);
+    }
+
+    public AppointmentManagementPanel(AppContext context, User admin, String initialFilter) {
         super(new BorderLayout());
         setOpaque(false);
 
         appointments = new ListPage<>(new String[]{"Appointment No.", "Resident", "Date", "Time", "Purpose", "Status",
                 "Remarks"}, a -> new Object[]{a.code(), a.residentName(), a.date(), a.start() + " - " + a.end(),
                 a.purpose(), a.status(), a.adminRemarks()}, 40);
-        JComboBox<String> view = UiFactory.comboBox(UPCOMING, TODAY, ALL_DATES);
+        appointmentStatus = appointments.filter("Status", (Object[]) AppointmentStatus.values());
         appointments.toolbar(UiFactory.secondaryText("Show"));
-        appointments.toolbar(view);
-        view.addActionListener(e -> appointments.refresh());
+        appointments.toolbar(appointmentView);
+        appointmentView.addActionListener(e -> {
+            if (!applyingDashboardFilter) {
+                appointments.refresh();
+            }
+        });
         JTextField search = appointments.search("Appointment No., resident or purpose");
-        JComboBox<Object> status = appointments.filter("Status", (Object[]) AppointmentStatus.values());
         appointments.action("View Details", UiFactory.ButtonStyle.SECONDARY,
                 a -> RecordViewer.appointment(this, context, admin, a.id()));
         appointments.action("Update Status", UiFactory.ButtonStyle.PRIMARY, a -> AdminActions.changeStatus(this,
@@ -60,12 +76,25 @@ public class AppointmentManagementPanel extends JPanel implements DashboardShell
         appointments.onOpen(a -> RecordViewer.appointment(this, context, admin, a.id()));
         appointments.columns(120, 170, 100, 130, 220, 100, 200);
         appointments.emptyMessage("No appointments match the filters.");
+        boolean initialPending = "pending-appointments".equals(initialFilter);
+        boolean initialUpcoming = "upcoming-appointments".equals(initialFilter);
+        applyingDashboardFilter = true;
+        try {
+            if (initialPending || initialUpcoming) {
+                appointmentView.setSelectedItem(UPCOMING);
+            }
+            if (initialPending) {
+                appointmentStatus.setSelectedItem(AppointmentStatus.PENDING);
+            }
+        } finally {
+            applyingDashboardFilter = false;
+        }
         appointments.load(() -> {
-            String mode = (String) view.getSelectedItem();
+            String mode = (String) appointmentView.getSelectedItem();
             List<Appointment> list = UPCOMING.equals(mode) ? context.getAppointmentService().listUpcoming(admin)
                     : context.getAppointmentService().listAll(admin, null, null,
                     TODAY.equals(mode) ? LocalDate.now() : null, TODAY.equals(mode) ? LocalDate.now() : null);
-            AppointmentStatus wanted = ListPage.value(status);
+            AppointmentStatus wanted = ListPage.value(appointmentStatus);
             String text = search.getText().trim().toLowerCase();
             return list.stream().filter(a -> wanted == null || a.status() == wanted)
                     .filter(a -> text.isEmpty() || (a.code() + " " + a.residentName() + " " + a.purpose())
@@ -89,7 +118,26 @@ public class AppointmentManagementPanel extends JPanel implements DashboardShell
         tabs.setFont(Theme.FONT_BOLD);
         tabs.addTab("Appointments", appointments);
         tabs.addTab("Schedules", slots);
-        tabs.addChangeListener(e -> refresh());
+        tabs.addChangeListener(e -> {
+            if (!applyingDashboardFilter) {
+                refresh();
+            }
+        });
+        dashboardFilterBanner.setOpaque(false);
+        dashboardFilterBanner.add(dashboardFilterText, BorderLayout.CENTER);
+        dashboardFilterBanner.add(clearDashboardFilter, BorderLayout.EAST);
+        dashboardFilterBanner.setVisible(false);
+        if (initialPending || initialUpcoming) {
+            dashboardFilterText.setText(initialPending
+                    ? "Dashboard filter: Upcoming appointments pending approval"
+                    : "Dashboard filter: Upcoming appointments (Pending and Approved)");
+            dashboardFilterBanner.setVisible(true);
+        }
+        clearDashboardFilter.addActionListener(e -> {
+            applyDashboardFilter(null);
+            refresh();
+        });
+        add(dashboardFilterBanner, BorderLayout.NORTH);
         add(tabs, BorderLayout.CENTER);
     }
 
@@ -152,5 +200,32 @@ public class AppointmentManagementPanel extends JPanel implements DashboardShell
     public void refresh() {
         appointments.refresh();
         slots.refresh();
+    }
+
+    @Override
+    public void applyDashboardFilter(String filter) {
+        boolean pending = "pending-appointments".equals(filter);
+        boolean upcoming = "upcoming-appointments".equals(filter);
+        applyingDashboardFilter = true;
+        try {
+            appointments.updateFilters(() -> {
+                if (pending || upcoming) {
+                    appointmentView.setSelectedItem(UPCOMING);
+                }
+                if (pending) {
+                    appointmentStatus.setSelectedItem(AppointmentStatus.PENDING);
+                } else {
+                    appointmentStatus.setSelectedIndex(0);
+                }
+            });
+            tabs.setSelectedIndex(0);
+        } finally {
+            applyingDashboardFilter = false;
+        }
+        String banner = pending ? "Dashboard filter: Upcoming appointments pending approval"
+                : upcoming ? "Dashboard filter: Upcoming appointments (Pending and Approved)" : " ";
+        dashboardFilterText.setText(banner);
+        dashboardFilterBanner.setVisible(pending || upcoming);
+        revalidate();
     }
 }

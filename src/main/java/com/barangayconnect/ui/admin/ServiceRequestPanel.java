@@ -38,7 +38,8 @@ import java.util.function.Function;
  *       queue). "Accept Next" always dequeues the oldest one and marks it Pending.</li>
  * </ul>
  */
-public class ServiceRequestPanel extends JPanel implements DashboardShell.Refreshable {
+public class ServiceRequestPanel extends JPanel
+        implements DashboardShell.Refreshable, DashboardShell.DashboardFilterable {
 
     private static final String ALL = "All";
     private static final String[] COLUMNS =
@@ -64,8 +65,16 @@ public class ServiceRequestPanel extends JPanel implements DashboardShell.Refres
     private final PagedTablePanel<ServiceRequest> queueTable = new PagedTablePanel<>(COLUMNS, ROW, 50, true);
     private final JButton acceptButton = UiFactory.button("Accept Next Request (dequeue)", UiFactory.ButtonStyle.SUCCESS);
     private final JTabbedPane tabs = new JTabbedPane();
+    private final JPanel dashboardFilterBanner = new JPanel(new BorderLayout());
+    private final JLabel dashboardFilterText = UiFactory.secondaryText(" ");
+    private final JButton clearDashboardFilter = UiFactory.linkButton("Clear dashboard filter");
+    private boolean applyingDashboardFilter;
 
     public ServiceRequestPanel(AppContext context, User admin) {
+        this(context, admin, null);
+    }
+
+    public ServiceRequestPanel(AppContext context, User admin, String initialFilter) {
         super(new BorderLayout(0, Theme.SMALL_GAP));
         this.context = context;
         this.admin = admin;
@@ -86,8 +95,24 @@ public class ServiceRequestPanel extends JPanel implements DashboardShell.Refres
         tabs.addTab("All Requests", buildAllTab());
         tabs.addTab("Intake Queue (FIFO)", buildQueueTab());
         tabs.addTab("Services", new ServiceCatalogPanel(context, admin));
-        tabs.addChangeListener(e -> refresh());
+        if ("intake-pending".equals(initialFilter)) {
+            tabs.setSelectedIndex(1);
+        }
+        tabs.addChangeListener(e -> {
+            if (!applyingDashboardFilter) {
+                refresh();
+            }
+        });
 
+        dashboardFilterBanner.setOpaque(false);
+        dashboardFilterBanner.add(dashboardFilterText, BorderLayout.CENTER);
+        dashboardFilterBanner.add(clearDashboardFilter, BorderLayout.EAST);
+        dashboardFilterBanner.setVisible("intake-pending".equals(initialFilter));
+        dashboardFilterText.setText("Dashboard filter: Pending service requests in the FIFO intake queue");
+        clearDashboardFilter.addActionListener(e -> {
+            applyDashboardFilter(null);
+            refresh();
+        });
         JButton newButton = UiFactory.button("+ Record Request", UiFactory.ButtonStyle.SUCCESS);
         newButton.addActionListener(e -> recordWalkIn());
         JButton detailsButton = UiFactory.secondaryButton("View Details");
@@ -95,6 +120,7 @@ public class ServiceRequestPanel extends JPanel implements DashboardShell.Refres
         JButton statusButton = UiFactory.primaryButton("Update Status");
         statusButton.addActionListener(e -> withSelection(this::updateStatus));
 
+        add(dashboardFilterBanner, BorderLayout.NORTH);
         add(tabs, BorderLayout.CENTER);
         JPanel actions = new JPanel(new BorderLayout());
         actions.setOpaque(false);
@@ -148,6 +174,25 @@ public class ServiceRequestPanel extends JPanel implements DashboardShell.Refres
         } else if (tabs.getSelectedComponent() instanceof DashboardShell.Refreshable page) {
             page.refresh();
         }
+    }
+
+    @Override
+    public void applyDashboardFilter(String filter) {
+        applyingDashboardFilter = true;
+        try {
+            if ("intake-pending".equals(filter)) {
+                tabs.setSelectedIndex(1);
+                dashboardFilterText.setText(
+                        "Dashboard filter: Pending service requests in the FIFO intake queue");
+            } else {
+                tabs.setSelectedIndex(0);
+                dashboardFilterText.setText(" ");
+            }
+            dashboardFilterBanner.setVisible("intake-pending".equals(filter));
+        } finally {
+            applyingDashboardFilter = false;
+        }
+        revalidate();
     }
 
     private void loadAll() {

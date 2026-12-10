@@ -2,6 +2,8 @@ package com.barangayconnect.service;
 
 import com.barangayconnect.config.AppContext;
 import com.barangayconnect.exception.AuthorizationException;
+import com.barangayconnect.model.Appointment;
+import com.barangayconnect.model.AppointmentStatus;
 import com.barangayconnect.model.Complaint;
 import com.barangayconnect.model.ComplaintStatus;
 import com.barangayconnect.model.PriorityLevel;
@@ -16,6 +18,9 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -68,6 +73,30 @@ class ReportAndDashboardServiceTest {
         assertEquals(3, s.totalComplaints());
         assertEquals(2, s.openComplaints());
         assertThrows(AuthorizationException.class, () -> context.getDashboardService().getAdminSummary(juan));
+    }
+
+    @Test
+    void pendingAppointmentCountIsIndependentOfTheFiveRowPreview() {
+        AppointmentService appointments = context.getAppointmentService();
+        LocalDate date = LocalDate.now().plusDays(1);
+        List<Appointment> bookings = new ArrayList<>();
+        for (int index = 0; index < 12; index++) {
+            LocalTime start = LocalTime.of(8, 0).plusMinutes(index * 15L);
+            var slot = appointments.createSlot(admin, date, start, start.plusMinutes(10), 1, null);
+            bookings.add(appointments.book(juan, slot.id(), "Document request follow-up", null));
+        }
+
+        assertEquals(5, appointments.listUpcoming(admin, 5).size(),
+                "the Overview should retain its bounded preview");
+        assertEquals(12, context.getDashboardService().getAdminMetrics(admin).pendingAppointmentApprovals(),
+                "the operational count must include every eligible pending booking");
+
+        appointments.updateStatus(admin, bookings.get(0).id(), AppointmentStatus.APPROVED, null);
+        appointments.updateStatus(admin, bookings.get(1).id(), AppointmentStatus.CANCELLED, "Test cancellation");
+        var metrics = context.getDashboardService().getAdminMetrics(admin);
+        assertEquals(10, metrics.pendingAppointmentApprovals(), "approved and cancelled rows are not pending");
+        assertEquals(11, metrics.overview().upcomingAppointments(),
+                "upcoming totals include pending and approved rows but exclude cancelled rows");
     }
 
     @Test

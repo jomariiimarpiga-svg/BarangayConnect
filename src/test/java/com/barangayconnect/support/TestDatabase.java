@@ -22,10 +22,12 @@ import java.util.Properties;
 /**
  * Test helper that prepares a clean MySQL database for integration tests.
  *
- * <p>Tests use a SEPARATE database named {@code barangayconnect_test}, so running
- * them never touches real data. Connection settings come from the normal
- * configuration sources (barangayconnect.properties or BC_DB_* environment
- * variables); only the database name is replaced.</p>
+ * <p>Tests use a separately provisioned database named {@code barangayconnect_test}
+ * by default, so running them never touches real data. Connection settings come
+ * from the normal configuration sources (barangayconnect.properties or BC_DB_*
+ * environment variables); only the database name is replaced. The schema must
+ * already exist so the test account needs no global {@code CREATE DATABASE}
+ * privilege.</p>
  *
  * <p>If MySQL is not reachable, the integration tests are <b>skipped</b>
  * (not failed), so the DSA unit tests can still run on any computer.</p>
@@ -43,15 +45,18 @@ public final class TestDatabase {
      * wired application context that points at it.
      */
     public static AppContext freshContext() {
-        Properties props = AppConfig.load().toProperties();
+        AppConfig loadedConfig = AppConfig.load();
+        validateTestDatabaseName(TEST_DB_NAME, loadedConfig.getDbName());
+        Properties props = loadedConfig.toProperties();
         props.setProperty("db.name", TEST_DB_NAME);
         AppConfig config = AppConfig.fromProperties(props);
 
         try (Connection server = DriverManager.getConnection(
                 config.getServerJdbcUrl(), config.getDbUser(), config.getDbPassword())) {
             try (Statement st = server.createStatement()) {
-                st.execute("CREATE DATABASE IF NOT EXISTS " + TEST_DB_NAME);
-                st.execute("USE " + TEST_DB_NAME);
+                // The test schema is provisioned separately by an administrator.
+                // This keeps the test account's DDL grants confined to that schema.
+                st.execute("USE `" + TEST_DB_NAME + "`");
                 for (String sql : loadSchemaStatements()) {
                     st.execute(sql);
                 }
@@ -60,6 +65,26 @@ public final class TestDatabase {
             Assumptions.assumeTrue(false, "MySQL test database not available: " + e.getMessage());
         }
         return new AppContext(config);
+    }
+
+    /**
+     * Rejects unsafe or application-schema names before any destructive fixture SQL runs.
+     *
+     * @param testDatabaseName database selected for destructive integration fixtures
+     * @param applicationDatabaseName configured application database
+     */
+    static void validateTestDatabaseName(String testDatabaseName, String applicationDatabaseName) {
+        if (testDatabaseName == null
+                || !testDatabaseName.matches("(?i)^barangayconnect_[a-z0-9_]*test$")
+                || testDatabaseName.length() > 64) {
+            throw new IllegalArgumentException(
+                    "BC_TEST_DB_NAME must be a BarangayConnect test schema ending in '_test'.");
+        }
+        if ("barangayconnect".equalsIgnoreCase(testDatabaseName)
+                || testDatabaseName.equalsIgnoreCase(applicationDatabaseName)) {
+            throw new IllegalArgumentException(
+                    "Refusing to run destructive integration fixtures against the application database.");
+        }
     }
 
     /**

@@ -336,6 +336,13 @@ public class ServiceRequestService {
         return sort(requestDAO.find(null, status, text, from, to), sort);
     }
 
+    /** Admin dashboard preview; loads only a small newest-first window. */
+    public List<ServiceRequest> listRecent(User actor, int limit) {
+        AccessGuard.requireAdmin(actor);
+        int boundedLimit = Math.max(1, Math.min(limit, 20));
+        return sort(requestDAO.findRecent(boundedLimit), SortOption.NEWEST);
+    }
+
     /** Sorts requests with the custom Merge Sort (O(n log n), stable). */
     public List<ServiceRequest> sort(List<ServiceRequest> requests, SortOption sort) {
         return MergeSort.sort(requests, (sort == null ? SortOption.NEWEST : sort).comparator);

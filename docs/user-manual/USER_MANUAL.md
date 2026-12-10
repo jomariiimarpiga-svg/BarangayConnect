@@ -287,11 +287,19 @@ The Overview is arranged in sections:
 
 - **Needs attention:** one chip per pending task – active emergency reports, urgent open complaints,
   complaints waiting for review, requests in the intake queue, appointments to approve, feedback to review
-  and incomplete profiles. Click a chip to open its page. Chips move to a new line on small windows.
+  and incomplete profiles. Click a chip to open its page with the matching filter applied; use
+  **Clear dashboard filter** to remove that shortcut filter. Chips move to a new line on small windows.
 - **Summary:** Residents, Complaints, Requests, Appointments and Emergencies, each with a short note.
-- **Analytics:** complaints by status (donut with percentages), service requests by status (bars), each
-  with the total number of records, and **At a Glance** (pending, under review and resolved complaints,
-  pending requests, published announcements, upcoming events, feedback to review, unresolved lost and found).
+  Appointment and emergency cards open the upcoming and active-record views respectively. The
+  appointment approval count is independent of the five-row upcoming preview.
+- **Performance Overview:** one-decimal resolution/completion rates, resolved/completed and total
+  counts, plus open complaint/request counts for the selected period.
+- **Analytics:** choose Today, This Week, This Month, This Year, All Time or a custom date range.
+  Complaints by status (donut with percentages), service requests by status (bars), and the activity
+  trend use submissions in that period; status charts show each record's current status. The Purok
+  chart switches between complaint submissions, service-request submissions and current resident counts.
+  **At a Glance** retains pending, under review and resolved complaints, pending requests, published
+  announcements, upcoming events, feedback to review and unresolved lost and found.
 - **Recent Records:** recent complaints, recent service requests, upcoming appointments and emergency
   reports. Click a row to open the record, or **View all** to open the module.
 - **Activity and Actions:** the recent activity timeline from the audit trail (sign-ins, sign-outs,
@@ -301,7 +309,10 @@ Cards keep a readable width: on a smaller window they move to the next row inste
 
 ![Full Overview](screenshots/52_admin_overview_full.png)
 
-The page refreshes every time you open it.
+The page refreshes when opened, on demand with **Refresh**, and every minute while Overview is visible.
+Refresh requests are coalesced while a load is running. Initial loading and unavailable states are
+shown explicitly; after a refresh failure, the last successfully loaded figures remain visible with
+a **Retry** option.
 
 ### 3.2 Residents
 ![Residents](screenshots/04_admin_residents.png)

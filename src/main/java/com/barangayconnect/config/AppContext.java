@@ -6,6 +6,7 @@ import com.barangayconnect.dao.AppointmentDAO;
 import com.barangayconnect.dao.AttachmentDAO;
 import com.barangayconnect.dao.AuditLogDAO;
 import com.barangayconnect.dao.ComplaintDAO;
+import com.barangayconnect.dao.DashboardAnalyticsDAO;
 import com.barangayconnect.dao.EmergencyReportDAO;
 import com.barangayconnect.dao.EventDAO;
 import com.barangayconnect.dao.FeedbackDAO;
@@ -112,6 +113,8 @@ public class AppContext {
                 auditService);
         dashboardService.setModuleSources(appointmentDAO, emergencyDAO, announcementDAO, eventDAO, feedbackDAO,
                 lostFoundDAO, notificationService);
+        dashboardService.setAnalyticsSource(new DashboardAnalyticsDAO(connectionProvider));
+
         this.reportService = new ReportService(residentDAO, complaintDAO, requestDAO, auditService);
         reportService.setModuleSources(serviceTypeDAO, appointmentDAO, emergencyDAO, eventDAO, lostFoundDAO,
                 feedbackDAO);

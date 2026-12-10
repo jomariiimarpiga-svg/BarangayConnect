@@ -49,6 +49,7 @@ public class ListPage<T> extends JPanel implements DashboardShell.Refreshable {
     private Consumer<T> openAction;
     private Function<List<T>, String> infoText = list -> UiFactory.plural(list.size(), list.size() + " record(s)");
     private boolean built;
+    private boolean suppressFilterReload;
 
     public ListPage(String[] columns, Function<T, Object[]> rowMapper, int pageSize) {
         super(new BorderLayout(0, Theme.SPACE_MD));
@@ -103,7 +104,7 @@ public class ListPage<T> extends JPanel implements DashboardShell.Refreshable {
         System.arraycopy(values, 0, items, 1, values.length);
         JComboBox<Object> box = UiFactory.comboBox(items);
         box.addActionListener(e -> {
-            if (built) {
+            if (built && !suppressFilterReload) {
                 refresh();
             }
         });
@@ -115,7 +116,11 @@ public class ListPage<T> extends JPanel implements DashboardShell.Refreshable {
     /** Adds a date field (yyyy-MM-dd) to the toolbar. */
     public JTextField dateFilter(String label) {
         JTextField field = UiFactory.dateField();
-        field.addActionListener(e -> refresh());
+        field.addActionListener(e -> {
+            if (!suppressFilterReload) {
+                refresh();
+            }
+        });
         toolbarItems.add(UiFactory.secondaryText(label));
         toolbarItems.add(field);
         return field;
@@ -289,6 +294,16 @@ public class ListPage<T> extends JPanel implements DashboardShell.Refreshable {
         }
         refresh();
         return this;
+    }
+
+    /** Updates a group of filter controls without issuing one load per control change. */
+    public void updateFilters(Runnable update) {
+        suppressFilterReload = true;
+        try {
+            update.run();
+        } finally {
+            suppressFilterReload = false;
+        }
     }
 
     // ------------------------------------------------------------------ use

@@ -99,6 +99,13 @@ public class EmergencyReportService {
         return reportDAO.find(null, status, text, from, to);
     }
 
+    /** Admin dashboard preview; fetches only the newest bounded set of reports. */
+    public List<EmergencyReport> listRecent(User actor, int limit) {
+        AccessGuard.requireAdmin(actor);
+        int boundedLimit = Math.max(1, Math.min(limit, 20));
+        return reportDAO.findRecent(boundedLimit);
+    }
+
     /**
      * Admin: moves the report forward and records response notes and, when resolving,
      * the resolution details (required for Resolved).

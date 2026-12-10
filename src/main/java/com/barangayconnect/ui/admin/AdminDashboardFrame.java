@@ -48,17 +48,23 @@ public class AdminDashboardFrame extends DashboardShell {
         addGroup(GROUP_RESIDENTS, Icons.Type.ID_CARD);
         addPage(RESIDENTS, Icons.Type.RESIDENTS, () -> new ResidentManagementPanel(context, admin));
         addPage(ACCOUNTS, Icons.Type.KEY, () -> new ResidentAccountsPanel(context, admin));
-        addPage(PROFILES, Icons.Type.PROFILE, () -> new ResidentProfileRecordsPanel(context, admin));
+        addPage(PROFILES, Icons.Type.PROFILE,
+                () -> new ResidentProfileRecordsPanel(context, admin, getCreatingPageFilter()));
         addGroup(GROUP_SERVICES, Icons.Type.BRIEFCASE);
-        addPage(COMPLAINTS, Icons.Type.COMPLAINTS, () -> new ComplaintManagementPanel(context, admin));
-        addPage(REQUESTS, Icons.Type.REQUESTS, () -> new ServiceRequestPanel(context, admin));
-        addPage(APPOINTMENTS, Icons.Type.CALENDAR, () -> new AppointmentManagementPanel(context, admin));
-        addPage(EMERGENCIES, Icons.Type.EMERGENCY, () -> new EmergencyManagementPanel(context, admin));
+        addPage(COMPLAINTS, Icons.Type.COMPLAINTS,
+                () -> new ComplaintManagementPanel(context, admin, getCreatingPageFilter()));
+        addPage(REQUESTS, Icons.Type.REQUESTS,
+                () -> new ServiceRequestPanel(context, admin, getCreatingPageFilter()));
+        addPage(APPOINTMENTS, Icons.Type.CALENDAR,
+                () -> new AppointmentManagementPanel(context, admin, getCreatingPageFilter()));
+        addPage(EMERGENCIES, Icons.Type.EMERGENCY,
+                () -> new EmergencyManagementPanel(context, admin, getCreatingPageFilter()));
         addGroup(GROUP_COMMUNITY, Icons.Type.RESIDENTS);
         addPage(ANNOUNCEMENTS, Icons.Type.ANNOUNCEMENT, () -> new AnnouncementManagementPanel(context, admin));
         addPage(EVENTS, Icons.Type.CALENDAR_CHECK, () -> new EventManagementPanel(context, admin));
         addPage(LOST_FOUND, Icons.Type.SEARCH, () -> new LostFoundManagementPanel(context, admin));
-        addPage(FEEDBACK, Icons.Type.MESSAGE_SQUARE, () -> new FeedbackManagementPanel(context, admin));
+        addPage(FEEDBACK, Icons.Type.MESSAGE_SQUARE,
+                () -> new FeedbackManagementPanel(context, admin, getCreatingPageFilter()));
         addGroup(GROUP_SYSTEM, Icons.Type.SLIDERS);
         addPage(NOTIFICATIONS, Icons.Type.BELL, () -> new AdminNotificationsPanel(context, admin, this));
         addPage(REPORTS, Icons.Type.REPORTS, () -> new ReportsPanel(context, admin));
@@ -70,5 +76,10 @@ public class AdminDashboardFrame extends DashboardShell {
         setGroupExpanded(GROUP_SERVICES, true);
         setGroupExpanded(GROUP_COMMUNITY, true);
         showPage(DASHBOARD);
+    }
+
+    /** Opens a management module with the matching Overview shortcut filter applied. */
+    public void showFilteredPage(String title, String filter) {
+        showPage(title, filter);
     }
 }

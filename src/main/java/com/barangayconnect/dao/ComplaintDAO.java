@@ -91,6 +91,12 @@ public class ComplaintDAO extends BaseDAO {
                 ComplaintDAO::map, "Could not load open complaints");
     }
 
+    /** Loads only the newest complaints needed for a dashboard preview. */
+    public List<Complaint> findRecent(int limit) {
+        return query(SELECT_WITH_RESIDENT + "ORDER BY c.submitted_at DESC, c.id DESC LIMIT ?",
+                ComplaintDAO::map, "Could not load recent complaints", Math.max(1, limit));
+    }
+
     public Optional<Complaint> findById(int id) {
         return query(SELECT_WITH_RESIDENT + "WHERE c.id = ?", ComplaintDAO::map,
                 "Could not load the complaint", id).stream().findFirst();

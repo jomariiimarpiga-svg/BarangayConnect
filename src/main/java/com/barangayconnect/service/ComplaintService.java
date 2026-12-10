@@ -195,6 +195,20 @@ public class ComplaintService {
         return sort(complaints, sort);
     }
 
+    /** Admin dashboard preview; loads a bounded newest-first window and masks confidential details. */
+    public List<Complaint> listRecent(User actor, int limit) {
+        AccessGuard.requireAdmin(actor);
+        int boundedLimit = Math.max(1, Math.min(limit, 20));
+        List<Complaint> recent = complaintDAO.findRecent(boundedLimit);
+        for (Complaint complaint : recent) {
+            if (complaint.isConfidential()) {
+                complaint.setDescription(CONFIDENTIAL_TEXT);
+                complaint.setLocation(CONFIDENTIAL_TEXT);
+            }
+        }
+        return sort(recent, SortOption.NEWEST);
+    }
+
     public List<Complaint> sort(List<Complaint> complaints, SortOption sort) {
         return MergeSort.sort(complaints, (sort == null ? SortOption.NEWEST : sort).comparator);
     }

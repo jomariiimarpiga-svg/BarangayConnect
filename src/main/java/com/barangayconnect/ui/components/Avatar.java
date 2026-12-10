@@ -1,7 +1,7 @@
 package com.barangayconnect.ui.components;
 
+import javax.accessibility.AccessibleRole;
 import javax.imageio.ImageIO;
-import javax.swing.JComponent;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -19,11 +19,12 @@ import java.util.Locale;
  * Round profile picture: the user's photo cropped to a circle, or their initials on a
  * colored background when there is no photo.
  */
-public class Avatar extends JComponent {
+public class Avatar extends AccessibleCanvasComponent {
 
     private final int size;
     private final Color color;
     private String initials = "?";
+    private String personName;
     private BufferedImage image;
     private boolean ring;
 
@@ -35,12 +36,15 @@ public class Avatar extends JComponent {
         setPreferredSize(d);
         setMinimumSize(d);
         setMaximumSize(d);
+        updateAccessibleMetadata();
     }
 
     /** Uses the first letters of the first and last word of the name. */
     public void setPerson(String name) {
+        personName = name == null || name.isBlank() ? null : name.trim();
         initials = initialsOf(name);
         setToolTipText(name);
+        updateAccessibleMetadata();
         repaint();
     }
 
@@ -54,7 +58,27 @@ public class Avatar extends JComponent {
                 image = null;
             }
         }
+        updateAccessibleMetadata();
         repaint();
+    }
+
+    private void updateAccessibleMetadata() {
+        String name = personName == null ? "Profile picture" : "Profile picture of " + personName;
+        String appearance = image == null ? "Initials shown: " + initials + "." : "A profile photo is shown.";
+        setAccessibleMetadata(name, appearance);
+    }
+
+    @Override
+    protected AccessibleCanvasContext createAccessibleContext() {
+        return new AccessibleAvatar();
+    }
+
+    /** An avatar is exposed as an icon rather than an unlabeled painted canvas. */
+    protected class AccessibleAvatar extends AccessibleCanvasContext {
+        @Override
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.ICON;
+        }
     }
 
     /** A white ring around the avatar (used on colored backgrounds). */

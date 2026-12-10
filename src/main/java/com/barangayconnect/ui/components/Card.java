@@ -109,6 +109,11 @@ public class Card extends JPanel {
         }
         g2.setColor(hover ? Theme.BORDER_STRONG : borderColor);
         g2.drawRoundRect(x, y, w - 1, h - 1, arc, arc);
+        if (isFocusOwner()) {
+            g2.setColor(Theme.tint(Theme.PRIMARY, 0.72));
+            g2.setStroke(new java.awt.BasicStroke(2f));
+            g2.drawRoundRect(x + 1, y + 1, w - 3, h - 3, arc, arc);
+        }
         g2.dispose();
     }
 }

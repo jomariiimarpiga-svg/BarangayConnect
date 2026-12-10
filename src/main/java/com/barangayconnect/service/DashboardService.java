@@ -2,6 +2,7 @@ package com.barangayconnect.service;
 
 import com.barangayconnect.audit.AuditService;
 import com.barangayconnect.dao.ComplaintDAO;
+import com.barangayconnect.dao.DashboardAnalyticsDAO;
 import com.barangayconnect.dao.ResidentDAO;
 import com.barangayconnect.dao.ServiceRequestDAO;
 import com.barangayconnect.model.AuditLog;
@@ -11,6 +12,13 @@ import com.barangayconnect.model.RequestStatus;
 import com.barangayconnect.model.User;
 import com.barangayconnect.security.AccessGuard;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -36,6 +44,7 @@ public class DashboardService {
     private final ServiceRequestDAO requestDAO;
     private final ResidentService residentService;
     private final AuditService audit;
+    private DashboardAnalyticsDAO analyticsDAO;
 
     public DashboardService(ResidentDAO residentDAO, ComplaintDAO complaintDAO, ServiceRequestDAO requestDAO,
                             ResidentService residentService, AuditService audit) {
@@ -107,6 +116,58 @@ public class DashboardService {
                                 int pendingFeedback, int unresolvedLostFound, int urgentComplaints) {
     }
 
+    /** One read of operational dashboard metrics, shared by the Overview widgets. */
+    public record AdminMetrics(AdminOverview overview, AdminSummary summary, int pendingAppointmentApprovals) {
+    }
+
+    public record ActivityPoint(LocalDate period, int complaints, int serviceRequests) {
+    }
+
+    /** Aggregate-only historical data; no resident or confidential complaint details are returned. */
+    public record AdminAnalytics(Map<ComplaintStatus, Integer> complaintsByStatus,
+                                 Map<RequestStatus, Integer> requestsByStatus,
+                                 List<ActivityPoint> activity,
+                                 Map<String, Integer> complaintsByResidentPurok,
+                                 Map<String, Integer> requestsByResidentPurok,
+                                 Map<String, Integer> residentsByPurok,
+                                 DashboardDateRange range) {
+        public AdminAnalytics {
+            complaintsByStatus = Collections.unmodifiableMap(new EnumMap<>(complaintsByStatus));
+            requestsByStatus = Collections.unmodifiableMap(new EnumMap<>(requestsByStatus));
+            activity = List.copyOf(activity);
+            complaintsByResidentPurok = Collections.unmodifiableMap(
+                    new LinkedHashMap<>(complaintsByResidentPurok));
+            requestsByResidentPurok = Collections.unmodifiableMap(new LinkedHashMap<>(requestsByResidentPurok));
+            residentsByPurok = Collections.unmodifiableMap(new LinkedHashMap<>(residentsByPurok));
+        }
+
+        public int totalComplaints() {
+            return complaintsByStatus.values().stream().mapToInt(Integer::intValue).sum();
+        }
+
+        public int resolvedComplaints() {
+            return complaintsByStatus.getOrDefault(ComplaintStatus.RESOLVED, 0);
+        }
+
+        public int openComplaints() {
+            return complaintsByStatus.entrySet().stream().filter(e -> !e.getKey().isFinal())
+                    .mapToInt(Map.Entry::getValue).sum();
+        }
+
+        public int totalRequests() {
+            return requestsByStatus.values().stream().mapToInt(Integer::intValue).sum();
+        }
+
+        public int completedRequests() {
+            return requestsByStatus.getOrDefault(RequestStatus.COMPLETED, 0);
+        }
+
+        public int openRequests() {
+            return requestsByStatus.entrySet().stream().filter(e -> !e.getKey().isFinal())
+                    .mapToInt(Map.Entry::getValue).sum();
+        }
+    }
+
     /** Every figure on the Resident Dashboard, counted from the resident's own records. */
     public record ResidentOverview(int pendingComplaints, int openComplaints, int activeRequests,
                                    int upcomingAppointments, int activeEmergencies, int unreadNotifications) {
@@ -137,18 +198,101 @@ public class DashboardService {
         this.notificationService = notificationService;
     }
 
+    /** Adds the aggregate query source used by Admin historical analytics. */
+    public void setAnalyticsSource(DashboardAnalyticsDAO analyticsDAO) {
+        this.analyticsDAO = analyticsDAO;
+    }
+
     public AdminOverview getAdminOverview(User actor) {
+        return getAdminMetrics(actor).overview();
+    }
+
+    /**
+     * Loads operational dashboard metrics. Pending appointment approvals are counted independently
+     * of the limited preview list.
+     */
+    public AdminMetrics getAdminMetrics(User actor) {
         AccessGuard.requireAdmin(actor);
         Map<ComplaintStatus, Integer> complaints = complaintDAO.countByStatus(null);
         Map<RequestStatus, Integer> requests = requestDAO.countByStatus(null);
         int[] residents = residentDAO.countRegisteredAndIncomplete();
-        return new AdminOverview(residents[0], residents[1], sum(complaints),
+        int totalComplaints = sum(complaints);
+        int totalRequests = sum(requests);
+        int urgentComplaints = complaintDAO.countOpenByPriority(PriorityLevel.URGENT);
+        AdminOverview overview = new AdminOverview(residents[0], residents[1], totalComplaints,
                 complaints.get(ComplaintStatus.PENDING), complaints.get(ComplaintStatus.UNDER_REVIEW),
-                complaints.get(ComplaintStatus.RESOLVED), sum(requests), requests.get(RequestStatus.PENDING),
+                complaints.get(ComplaintStatus.RESOLVED), totalRequests, requests.get(RequestStatus.PENDING),
                 appointmentDAO.countUpcoming(null), emergencyDAO.countActive(null), announcementDAO.countPublished(),
                 eventDAO.countUpcomingPublished(), feedbackDAO.countNew(), lostFoundDAO.countUnresolved(),
-                complaintDAO.countOpenByPriority(PriorityLevel.URGENT));
+                urgentComplaints);
+        AdminSummary summary = new AdminSummary(residentDAO.countActive(), totalComplaints, totalRequests,
+                sumOpenComplaints(complaints), sumOpenRequests(requests), urgentComplaints, complaints, requests);
+        return new AdminMetrics(overview, summary, appointmentDAO.countUpcomingPending());
     }
+
+    /** Admin-only historical analytics, grouped by submission date and current resident Purok. */
+    public AdminAnalytics getAdminAnalytics(User actor, DashboardDateRange range) {
+        AccessGuard.requireAdmin(actor);
+        DashboardDateRange selected = range == null ? DashboardDateRange.allTime() : range;
+        DashboardAnalyticsDAO.Bucket bucket = switch (selected.aggregation()) {
+            case DAILY -> DashboardAnalyticsDAO.Bucket.DAY;
+            case WEEKLY -> DashboardAnalyticsDAO.Bucket.WEEK;
+            case MONTHLY -> DashboardAnalyticsDAO.Bucket.MONTH;
+        };
+        Map<ComplaintStatus, Integer> complaints =
+                analyticsDAO.complaintStatusCounts(selected.from(), selected.to());
+        Map<RequestStatus, Integer> requests =
+                analyticsDAO.requestStatusCounts(selected.from(), selected.to());
+        Map<LocalDate, Integer> complaintActivity =
+                analyticsDAO.complaintActivity(selected.from(), selected.to(), bucket);
+        Map<LocalDate, Integer> requestActivity =
+                analyticsDAO.requestActivity(selected.from(), selected.to(), bucket);
+        List<ActivityPoint> activity = fillActivity(complaintActivity, requestActivity, selected);
+        return new AdminAnalytics(complaints, requests, activity,
+                analyticsDAO.complaintCountsByResidentPurok(selected.from(), selected.to()),
+                analyticsDAO.requestCountsByResidentPurok(selected.from(), selected.to()),
+                analyticsDAO.currentResidentCountsByPurok(), selected);
+    }
+
+    private static List<ActivityPoint> fillActivity(Map<LocalDate, Integer> complaints,
+                                                    Map<LocalDate, Integer> requests,
+                                                    DashboardDateRange range) {
+        DashboardDateRange.Aggregation aggregation = range.aggregation();
+        java.util.stream.Stream<LocalDate> periods =
+                java.util.stream.Stream.concat(complaints.keySet().stream(), requests.keySet().stream());
+        LocalDate first = range.from() == null ? periods.min(LocalDate::compareTo).orElse(null)
+                : bucketStart(range.from(), aggregation);
+        java.util.stream.Stream<LocalDate> lastPeriods =
+                java.util.stream.Stream.concat(complaints.keySet().stream(), requests.keySet().stream());
+        LocalDate last = range.to() == null ? lastPeriods.max(LocalDate::compareTo).orElse(null)
+                : bucketStart(range.to(), aggregation);
+        if (first == null || last == null || first.isAfter(last)) {
+            return List.of();
+        }
+        List<ActivityPoint> points = new ArrayList<>();
+        for (LocalDate period = first; !period.isAfter(last); period = nextBucket(period, aggregation)) {
+            points.add(new ActivityPoint(period, complaints.getOrDefault(period, 0),
+                    requests.getOrDefault(period, 0)));
+        }
+        return points;
+    }
+
+    private static LocalDate bucketStart(LocalDate date, DashboardDateRange.Aggregation aggregation) {
+        return switch (aggregation) {
+            case DAILY -> date;
+            case WEEKLY -> date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            case MONTHLY -> date.withDayOfMonth(1);
+        };
+    }
+
+    private static LocalDate nextBucket(LocalDate date, DashboardDateRange.Aggregation aggregation) {
+        return switch (aggregation) {
+            case DAILY -> date.plusDays(1);
+            case WEEKLY -> date.plusWeeks(1);
+            case MONTHLY -> date.plusMonths(1);
+        };
+    }
+
 
     public ResidentOverview getResidentOverview(User actor) {
         int residentId = residentService.getOwnResidentId(actor);

@@ -163,6 +163,21 @@ public class AppointmentDAO extends BaseDAO {
                 "Could not count appointments", now());
     }
 
+    /** Counts pending bookings whose appointment start has not passed, independent of preview limits. */
+    public int countUpcomingPending() {
+        return queryForInt("SELECT COUNT(*) FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id "
+                + "WHERE a.status = 'PENDING' AND TIMESTAMP(s.slot_date, s.start_time) >= ?",
+                "Could not count pending appointments", now());
+    }
+
+    /** Loads a bounded dashboard preview, chronologically from the next appointment onward. */
+    public List<Appointment> findUpcoming(int limit) {
+        return query(SELECT + "WHERE a.status IN ('PENDING','APPROVED') "
+                        + "AND TIMESTAMP(s.slot_date,s.start_time) >= ? "
+                        + "ORDER BY s.slot_date, s.start_time, a.id LIMIT ?",
+                AppointmentDAO::map, "Could not load upcoming appointments", now(), Math.max(1, limit));
+    }
+
     private static AppointmentSlot mapSlot(ResultSet rs) throws SQLException {
         return new AppointmentSlot(rs.getInt("id"), rs.getObject("slot_date", LocalDate.class),
                 rs.getObject("start_time", LocalTime.class), rs.getObject("end_time", LocalTime.class),

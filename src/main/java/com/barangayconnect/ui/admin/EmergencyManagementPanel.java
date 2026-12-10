@@ -11,25 +11,49 @@ import com.barangayconnect.ui.dialogs.FormDialog;
 import com.barangayconnect.ui.dialogs.RecordViewer;
 
 import javax.swing.JComboBox;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import java.awt.BorderLayout;
 
 /**
  * Emergency Report Monitoring: active reports first, details with evidence and contact number,
  * status updates with response notes and resolution details, and the report history.
  */
-public class EmergencyManagementPanel extends ListPage<EmergencyReport> {
+public class EmergencyManagementPanel extends ListPage<EmergencyReport>
+        implements com.barangayconnect.ui.components.DashboardShell.DashboardFilterable {
+
+    private final JComboBox<Object> statusFilter;
+    private final JPanel dashboardFilterBanner = new JPanel(new BorderLayout());
+    private final JLabel dashboardFilterText = UiFactory.secondaryText(" ");
+    private final JButton clearDashboardFilter = UiFactory.linkButton("Clear dashboard filter");
+    private boolean activeOnly;
 
     public EmergencyManagementPanel(AppContext context, User admin) {
+        this(context, admin, null);
+    }
+
+    public EmergencyManagementPanel(AppContext context, User admin, String initialFilter) {
         super(new String[]{"Report No.", "Resident", "Category", "Location", "Incident", "Contact", "Status"},
                 r -> new Object[]{r.code(), r.residentName(), r.category(), r.location(), r.incidentAt(),
                         r.contactNumber(), r.status()}, 40);
         banner("New, Acknowledged and Responding reports are listed first. Every Admin is notified as soon as a "
                 + "resident sends an emergency report.", Theme.ERROR);
         JTextField search = search("Report No., category, place or resident");
-        JComboBox<Object> status = filter("Status", (Object[]) EmergencyStatus.values());
+        statusFilter = filter("Status", (Object[]) EmergencyStatus.values());
         JTextField from = dateFilter("From");
         JTextField to = dateFilter("To");
+        dashboardFilterBanner.setOpaque(false);
+        dashboardFilterBanner.add(dashboardFilterText, BorderLayout.CENTER);
+        dashboardFilterBanner.add(clearDashboardFilter, BorderLayout.EAST);
+        dashboardFilterBanner.setVisible(false);
+        clearDashboardFilter.addActionListener(e -> {
+            applyDashboardFilter(null);
+            refresh();
+        });
+        header(dashboardFilterBanner);
         action("View Details", UiFactory.ButtonStyle.SECONDARY,
                 r -> RecordViewer.emergency(this, context, admin, r.id()));
         action("Update Status", UiFactory.ButtonStyle.DANGER, r -> update(context, admin, r));
@@ -38,8 +62,25 @@ public class EmergencyManagementPanel extends ListPage<EmergencyReport> {
         emptyMessage("No emergency reports match the filters.");
         infoText(list -> UiFactory.plural(list.size(), list.size() + " report(s), ") + list.stream().filter(EmergencyReport::isActive).count()
                 + " active");
-        load(() -> context.getEmergencyReportService().listAll(admin, value(status), search.getText(),
-                date(from, "From date"), date(to, "To date")));
+        applyDashboardFilter(initialFilter);
+        load(() -> {
+            var reports = context.getEmergencyReportService().listAll(admin, value(statusFilter), search.getText(),
+                    date(from, "From date"), date(to, "To date"));
+            return activeOnly ? reports.stream().filter(EmergencyReport::isActive).toList() : reports;
+        });
+    }
+
+    @Override
+    public void applyDashboardFilter(String filter) {
+        activeOnly = "active-emergencies".equals(filter);
+        updateFilters(() -> {
+            if (!activeOnly) {
+                statusFilter.setSelectedIndex(0);
+            }
+        });
+        dashboardFilterText.setText(activeOnly ? "Dashboard filter: Active emergency reports" : " ");
+        dashboardFilterBanner.setVisible(activeOnly);
+        revalidate();
     }
 
     private void update(AppContext context, User admin, EmergencyReport r) {

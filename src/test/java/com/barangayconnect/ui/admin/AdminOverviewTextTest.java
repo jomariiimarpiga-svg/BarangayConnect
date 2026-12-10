@@ -29,4 +29,13 @@ class AdminOverviewTextTest {
         assertEquals(Theme.WARNING, AdminHomePanel.actionColor("REQUEST_STATUS"));
         assertEquals(Theme.PRIMARY, AdminHomePanel.actionColor("PROFILE_UPDATE"));
     }
+
+    @Test
+    void dashboardPerformanceRatesUseOneDecimalAndStayWithinValidBounds() {
+        assertEquals(65.7, AdminHomePanel.percentage(526, 801), 0.05);
+        assertEquals(79.7, AdminHomePanel.percentage(717, 900), 0.05);
+        assertEquals(0.0, AdminHomePanel.percentage(0, 0));
+        assertEquals(100.0, AdminHomePanel.percentage(4, 3));
+        assertEquals(0.0, AdminHomePanel.percentage(-1, 3));
+    }
 }

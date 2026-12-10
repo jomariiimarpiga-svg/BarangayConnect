@@ -4,6 +4,7 @@ import com.barangayconnect.exception.AuthorizationException;
 import com.barangayconnect.exception.DataAccessException;
 import com.barangayconnect.exception.ValidationException;
 
+import javax.accessibility.AccessibleContext;
 import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -30,6 +31,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -101,6 +103,36 @@ public final class UiFactory {
     }
 
     private UiFactory() {
+    }
+
+    /**
+     * Sets an accessible name when the component exposes an accessibility context.
+     *
+     * <p>Most Swing controls provide one. Direct {@code JComponent} subclasses do not unless
+     * they create it themselves, so optional metadata must not prevent the UI from opening.</p>
+     */
+    public static void setAccessibleName(JComponent component, String name) {
+        updateAccessibleContext(component, context -> context.setAccessibleName(name));
+    }
+
+    /** Sets an accessible description without making optional metadata a UI initialization risk. */
+    public static void setAccessibleDescription(JComponent component, String description) {
+        updateAccessibleContext(component, context -> context.setAccessibleDescription(description));
+    }
+
+    private static void updateAccessibleContext(JComponent component, Consumer<AccessibleContext> update) {
+        if (component == null) {
+            return;
+        }
+        try {
+            AccessibleContext context = component.getAccessibleContext();
+            if (context != null) {
+                update.accept(context);
+            }
+        } catch (RuntimeException failure) {
+            LOGGER.log(Level.FINE, "Could not set optional accessibility metadata on "
+                    + component.getClass().getName(), failure);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -292,7 +324,7 @@ public final class UiFactory {
             }
         };
         button.setToolTipText(tooltip);
-        button.getAccessibleContext().setAccessibleName(tooltip);
+        setAccessibleName(button, tooltip);
         button.setContentAreaFilled(false);
         button.setBorderPainted(false);
         button.setFocusPainted(false);
@@ -589,30 +621,61 @@ public final class UiFactory {
     /** Makes a card react to the mouse (hover shadow, hand cursor) and run an action on click. */
     public static <C extends JComponent> C clickable(C component, String tooltip, Runnable action) {
         component.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        component.setFocusable(true);
         if (tooltip != null) {
             component.setToolTipText(tooltip);
+            setAccessibleDescription(component, tooltip);
         }
-        component.addMouseListener(new MouseAdapter() {
+        component.getInputMap(JComponent.WHEN_FOCUSED).put(
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0), "bc.activate");
+        component.getInputMap(JComponent.WHEN_FOCUSED).put(
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0), "bc.activate");
+        component.getActionMap().put("bc.activate", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                action.run();
+            }
+        });
+        installClickableMouseListener(component, component, action);
+        return component;
+    }
+
+    /**
+     * Mouse events are delivered to the deepest Swing child under the pointer, not bubbled to
+     * the card. Install the same activation and hover handling on its existing descendants so the
+     * whole card remains clickable, including the icon, caption and statistic.
+     */
+    private static void installClickableMouseListener(JComponent root, Component target, Runnable action) {
+        target.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                action.run();
+                if (javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+                    action.run();
+                }
             }
 
             @Override
             public void mouseEntered(MouseEvent e) {
-                if (component instanceof Card card) {
+                if (root instanceof Card card) {
                     card.setHover(true);
                 }
             }
 
             @Override
             public void mouseExited(MouseEvent e) {
-                if (component instanceof Card card && !component.contains(e.getPoint())) {
-                    card.setHover(false);
+                if (root instanceof Card card) {
+                    java.awt.Point point = javax.swing.SwingUtilities.convertPoint(target, e.getPoint(), root);
+                    if (!root.contains(point)) {
+                        card.setHover(false);
+                    }
                 }
             }
         });
-        return component;
+        if (target instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                installClickableMouseListener(root, child, action);
+            }
+        }
     }
 
     // ------------------------------------------------------------------

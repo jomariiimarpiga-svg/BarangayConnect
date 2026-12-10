@@ -76,6 +76,22 @@ public abstract class DashboardShell extends JFrame {
         void refresh();
     }
 
+    /** Optional lifecycle hooks for page-scoped resources such as refresh timers. */
+    public interface PageLifecycle {
+        /** Called after this page becomes the visible card. */
+        default void onPageShown() {
+        }
+
+        /** Called when navigation leaves this page. */
+        default void onPageHidden() {
+        }
+    }
+
+    /** Optional receiver for a concise filter requested by a dashboard shortcut. */
+    public interface DashboardFilterable {
+        void applyDashboardFilter(String filter);
+    }
+
     /** Colors of one portal's sidebar. */
     private record SidebarStyle(Color background, Color text, Color muted, Color hover, Color active,
                                 Color activeText, Color accent, Color divider, boolean dark) {
@@ -153,6 +169,7 @@ public abstract class DashboardShell extends JFrame {
     private String currentPage;
     private boolean collapsed;
     private Timer collapseAnimation;
+    private String creatingPageFilter;
 
     protected DashboardShell(AppContext context, User currentUser, String windowTitle) {
         super(windowTitle);
@@ -201,6 +218,11 @@ public abstract class DashboardShell extends JFrame {
             @Override
             public void windowClosed(WindowEvent e) {
                 timer.stop();
+                PageEntry active = pages.get(currentPage);
+                if (active != null && active.component instanceof PageLifecycle lifecycle) {
+                    lifecycle.onPageHidden();
+                }
+
                 if (collapseAnimation != null) {
                     collapseAnimation.stop();
                 }
@@ -387,15 +409,40 @@ public abstract class DashboardShell extends JFrame {
     }
 
     public void showPage(String title) {
+        showPage(title, null);
+    }
+
+    /**
+     * Opens a page and optionally applies a dashboard shortcut filter before it refreshes.
+     *
+     * @param title page title already registered in this shell
+     * @param filter short module-specific filter key, or null for ordinary navigation
+     */
+    public void showPage(String title, String filter) {
         PageEntry entry = pages.get(title);
         if (entry == null) {
             return;
         }
-        if (entry.component == null) {
-            entry.component = entry.factory.get();
+        PageEntry previous = pages.get(currentPage);
+        if (previous != null && previous != entry && previous.component instanceof PageLifecycle lifecycle) {
+            lifecycle.onPageHidden();
+        }
+        boolean created = entry.component == null;
+        if (created) {
+            creatingPageFilter = filter;
+            try {
+                entry.component = entry.factory.get();
+            } finally {
+                creatingPageFilter = null;
+            }
             content.add(entry.component, title);
-        } else if (entry.component instanceof Refreshable refreshable) {
-            refreshable.refresh();
+        } else {
+            if (filter != null && entry.component instanceof DashboardFilterable filterable) {
+                filterable.applyDashboardFilter(filter);
+            }
+            if (entry.component instanceof Refreshable refreshable) {
+                refreshable.refresh();
+            }
         }
         pages.values().forEach(p -> {
             if (p.button != null) {
@@ -415,7 +462,15 @@ public abstract class DashboardShell extends JFrame {
                 + (entry.section.isBlank() ? "" : "  /  " + capitalize(entry.section)));
         currentPage = title;
         cardLayout.show(content, title);
+        if (entry.component instanceof PageLifecycle lifecycle) {
+            lifecycle.onPageShown();
+        }
         refreshUnreadCount();
+    }
+
+    /** Filter requested while a lazily created page is being constructed. */
+    protected String getCreatingPageFilter() {
+        return creatingPageFilter;
     }
 
     /** The title of the page on screen. */

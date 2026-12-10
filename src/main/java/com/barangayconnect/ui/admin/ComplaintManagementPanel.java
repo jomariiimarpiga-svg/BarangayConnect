@@ -39,7 +39,8 @@ import com.barangayconnect.ui.components.Dialogs;
  *       always opens the top of the heap.</li>
  * </ul>
  */
-public class ComplaintManagementPanel extends JPanel implements DashboardShell.Refreshable {
+public class ComplaintManagementPanel extends JPanel
+        implements DashboardShell.Refreshable, DashboardShell.DashboardFilterable {
 
     private static final String ALL = "All";
     private static final String[] COLUMNS =
@@ -62,11 +63,20 @@ public class ComplaintManagementPanel extends JPanel implements DashboardShell.R
     private final JButton searchButton = UiFactory.primaryButton("Search");
     private final JLabel allInfo = UiFactory.secondaryText(" ");
     private final JLabel queueInfo = UiFactory.secondaryText(" ");
+    private final JLabel dashboardFilterText = UiFactory.secondaryText(" ");
+    private final JButton clearDashboardFilter = UiFactory.linkButton("Clear dashboard filter");
+    private final JPanel dashboardFilterBanner = new JPanel(new BorderLayout());
     private final PagedTablePanel<Complaint> allTable = new PagedTablePanel<>(COLUMNS, ROW, 50);
     private final PagedTablePanel<Complaint> queueTable;
     private final JTabbedPane tabs = new JTabbedPane();
+    private String dashboardFilter;
+    private boolean applyingDashboardFilter;
 
     public ComplaintManagementPanel(AppContext context, User admin) {
+        this(context, admin, null);
+    }
+
+    public ComplaintManagementPanel(AppContext context, User admin, String initialFilter) {
         super(new BorderLayout(0, Theme.SMALL_GAP));
         this.context = context;
         this.admin = admin;
@@ -83,7 +93,19 @@ public class ComplaintManagementPanel extends JPanel implements DashboardShell.R
 
         tabs.addTab("All Complaints", buildAllTab());
         tabs.addTab("Priority Queue (Binary Heap)", buildQueueTab());
-        tabs.addChangeListener(e -> refresh());
+        tabs.addChangeListener(e -> {
+            if (!applyingDashboardFilter) {
+                refresh();
+            }
+        });
+        dashboardFilterBanner.setOpaque(false);
+        dashboardFilterBanner.add(dashboardFilterText, BorderLayout.CENTER);
+        dashboardFilterBanner.add(clearDashboardFilter, BorderLayout.EAST);
+        clearDashboardFilter.addActionListener(e -> {
+            applyDashboardFilter(null);
+            refresh();
+        });
+        dashboardFilterBanner.setVisible(false);
 
         JButton newButton = UiFactory.button("+ Record Complaint", UiFactory.ButtonStyle.SUCCESS);
         newButton.addActionListener(e -> recordWalkIn());
@@ -101,7 +123,9 @@ public class ComplaintManagementPanel extends JPanel implements DashboardShell.R
         actions.setOpaque(false);
         actions.add(UiFactory.toolbar(detailsButton, priorityButton, assignButton, statusButton), BorderLayout.WEST);
         actions.add(UiFactory.toolbar(newButton), BorderLayout.EAST);
+        add(dashboardFilterBanner, BorderLayout.NORTH);
         add(actions, BorderLayout.SOUTH);
+        applyDashboardFilter(initialFilter);
         refresh();
     }
 
@@ -171,11 +195,38 @@ public class ComplaintManagementPanel extends JPanel implements DashboardShell.R
         ComplaintService.SortOption sort = (ComplaintService.SortOption) sortBox.getSelectedItem();
         String text = searchField.getText();
         UiFactory.runAsync(searchButton,
-                () -> context.getComplaintService().listAll(admin, status, priority, text, from, to, sort),
+                () -> {
+                    List<Complaint> records = context.getComplaintService()
+                            .listAll(admin, status, priority, text, from, to, sort);
+                    return "urgent-open".equals(dashboardFilter)
+                            ? records.stream().filter(Complaint::isOpen).toList() : records;
+                },
                 (List<Complaint> list) -> {
                     allTable.setData(list);
                     allInfo.setText(UiFactory.plural(list.size(), list.size() + " complaint(s)"));
                 });
+    }
+
+    @Override
+    public void applyDashboardFilter(String filter) {
+        dashboardFilter = filter;
+        boolean urgentOpen = "urgent-open".equals(filter);
+        boolean review = "complaints-review".equals(filter);
+        applyingDashboardFilter = true;
+        try {
+            tabs.setSelectedIndex(0);
+            statusFilter.setSelectedItem(review ? ComplaintStatus.PENDING : ALL);
+            priorityFilter.setSelectedItem(urgentOpen ? PriorityLevel.URGENT : ALL);
+        } finally {
+            applyingDashboardFilter = false;
+        }
+        dashboardFilterText.setText(switch (filter == null ? "" : filter) {
+            case "urgent-open" -> "Dashboard filter: Urgent and open complaints";
+            case "complaints-review" -> "Dashboard filter: Pending complaints awaiting review";
+            default -> "";
+        });
+        dashboardFilterBanner.setVisible(urgentOpen || review);
+        revalidate();
     }
 
     private void loadQueue() {

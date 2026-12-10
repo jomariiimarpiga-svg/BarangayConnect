@@ -18,12 +18,17 @@ import com.barangayconnect.ui.components.UiFactory;
 import com.barangayconnect.ui.resident.ResidentHomePanel;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import java.awt.BorderLayout;
+import java.awt.event.MouseEvent;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -99,6 +104,37 @@ class DesignSystemTest {
         Charts.Slice resolved = slices.stream().filter(s -> s.label().equals("Resolved")).findFirst().orElseThrow();
         assertEquals(7, resolved.value());
         assertEquals(Theme.SUCCESS, resolved.color());
+    }
+
+    @Test
+    void clickableCardsActivateWhenTheirChildIsClicked() {
+        JPanel card = new JPanel(new BorderLayout());
+        JPanel content = new JPanel(new BorderLayout());
+        JLabel statistic = new JLabel("12");
+        content.add(statistic, BorderLayout.CENTER);
+        card.add(content, BorderLayout.CENTER);
+        AtomicInteger activations = new AtomicInteger();
+        UiFactory.clickable(card, "Open appointments", activations::incrementAndGet);
+
+        statistic.dispatchEvent(new MouseEvent(statistic, MouseEvent.MOUSE_CLICKED,
+                System.currentTimeMillis(), 0, 2, 2, 1, false, MouseEvent.BUTTON1));
+
+        assertEquals(1, activations.get(), "the full card, including nested labels, should activate");
+        assertTrue(card.isFocusable());
+        assertEquals("Open appointments", card.getAccessibleContext().getAccessibleDescription());
+    }
+
+    @Test
+    void barChartTooltipsShowTheHoveredCategoryAndFormattedCount() {
+        Charts.Bars chart = new Charts.Bars();
+        chart.setData(List.of(
+                new Charts.Slice("Purok 1", 1234, Theme.PRIMARY),
+                new Charts.Slice("Purok 2", 0, Theme.PRIMARY)));
+        chart.setSize(400, 100);
+        MouseEvent overFirstRow = new MouseEvent(chart, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, 100, 35, 0, false);
+
+        assertEquals("<html><b>Purok 1</b>: <b>1,234</b></html>", chart.getToolTipText(overFirstRow));
     }
 
     @Test

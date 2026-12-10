@@ -81,6 +81,12 @@ public class ServiceRequestDAO extends BaseDAO {
                 "Could not load the service request", id).stream().findFirst();
     }
 
+    /** Loads only the newest requests needed for a dashboard preview. */
+    public List<ServiceRequest> findRecent(int limit) {
+        return query(SELECT_WITH_RESIDENT + "ORDER BY s.submitted_at DESC, s.id DESC LIMIT ?",
+                ServiceRequestDAO::map, "Could not load recent service requests", Math.max(1, limit));
+    }
+
     /**
      * Inserts a request in an open transaction, then assigns its code (SR-000001)
      * from the generated ID.
